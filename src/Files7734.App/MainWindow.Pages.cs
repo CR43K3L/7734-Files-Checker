@@ -14,6 +14,7 @@ public partial class MainWindow
     private readonly List<NavItem> _nav = new()
     {
         new("analysis", "", "Analyse"),
+        new("cats", "\uE8FD", "Par catégories"),
         new("space", "\uE945", "Faire de la place"),
         new("games", "", "Jeux"),
         new("clean", "", "Nettoyage"),
@@ -81,6 +82,7 @@ public partial class MainWindow
             case "games" when _games == null: LoadGames(); break;
             case "clean" when _clean.Count == 0: MeasureCleanup(); break;
             case "old" when _oldDirty: RefreshOld(); break;
+            case "cats" when _catsDirty: LoadCategories(); break;
             case "news": Nav("news").Badge = ""; break;
             case "system" when !_systemLoaded: LoadSystemFiles(); break;
             case "health" when !_healthLoaded: LoadHealth(); break;
@@ -102,7 +104,7 @@ public partial class MainWindow
     {
         ("analysis", AnalysisPage), ("games", GamesPage), ("clean", CleanPage), ("dupes", DupesPage), ("old", OldPage), ("news", NewsPage),
         ("system", SystemPage), ("health", HealthPage), ("apps", AppsPage), ("caps", CapsPage), ("space", SpacePage),
-        ("startup", StartupPage), ("history", HistoryPage), ("fivem", FiveMPage), ("fivemfix", FiveMFixPage), ("fivemgfx", FiveMGfxPage), ("organize", OrganizePage),
+        ("startup", StartupPage), ("history", HistoryPage), ("fivem", FiveMPage), ("fivemfix", FiveMFixPage), ("fivemgfx", FiveMGfxPage), ("organize", OrganizePage), ("cats", CatsPage),
     };
 
     private void ApplyEmptyHints()
@@ -125,6 +127,13 @@ public partial class MainWindow
         OldHint.Text = "Analyse en cours…";
         UpdateOldButtons();
         _oldDirty = true;
+        _catsDirty = true;
+        CatsList.ItemsSource = null;
+        CatsTiles.Children.Clear();
+        CatsBar.Children.Clear();
+        CatsBar.ColumnDefinitions.Clear();
+        CatsListTitle.Text = "";
+        CatsHint.Text = "Analyse en cours…";
     }
 
     private void OnScanCompleted(ScanResult result, string path)
@@ -132,6 +141,8 @@ public partial class MainWindow
         var root = result.Root;
         DupesHint.Text = $"Cherche les fichiers identiques dans {root.FullPath}. Le contenu est comparé octet par octet (SHA-256).";
         _oldDirty = true;
+        _catsDirty = true;
+        if (_page == "cats") LoadCategories();
         if (_page == "old") RefreshOld();
         else OldHint.Text = "Gros fichiers que personne n'a modifiés depuis longtemps.";
         if (_games != null) _ = ComputeGameSizes();
@@ -178,6 +189,7 @@ public partial class MainWindow
         {
             case DupeRow { File: { } f }: GoToNode(f); break;
             case OldFileRow o: GoToNode(o.Node); break;
+            case FileRow f: GoToNode(f.Node); break;
             case ChangeRow c:
                 var n = FindInResult(c.FullPath);
                 if (n != null) GoToNode(n);

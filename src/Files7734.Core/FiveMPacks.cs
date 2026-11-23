@@ -94,6 +94,25 @@ public static class FiveMPacks
         return m.Success ? m.Groups[1].Value : null;
     }
 
+    /// <summary>Nom du fichier partiel d'un pack : la version en fait partie pour ne jamais reprendre le téléchargement d'une ancienne version.</summary>
+    public static string PartialName(PackInfo pack)
+    {
+        static string Clean(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_').ToArray());
+        return $"{Clean(pack.Id)}-{Clean(pack.Version)}.zip.part";
+    }
+
+    /// <summary>
+    /// Où reprendre un téléchargement d'après la réponse du serveur : 0 s'il renvoie tout le fichier (200),
+    /// <paramref name="existing"/> s'il renvoie bien la suite (206 à la bonne position), null si la suite ne correspond pas
+    /// au fichier partiel (il faut alors le jeter et tout recommencer).
+    /// </summary>
+    public static long? ResumeFrom(int status, long? rangeStart, long existing) => status switch
+    {
+        206 when rangeStart == existing => existing,
+        206 => null,
+        _ => 0,
+    };
+
     /// <summary>Lien de téléchargement direct (sans la page « impossible d'analyser ce fichier » des gros fichiers).</summary>
     public static string DownloadUrl(string url) =>
         DriveId(url) is string id ? $"https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t" : url;

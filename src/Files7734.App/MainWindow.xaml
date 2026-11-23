@@ -845,6 +845,13 @@
                                         <TextBlock Text="Cocher ceux de plus de 6 mois"/>
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="CapsCompress" Style="{StaticResource PlainButton}" Click="CapsCompress_Click" Margin="8,0,0,0" IsEnabled="False" Visibility="Collapsed"
+                                        ToolTip="Réduit la taille des clips cochés sans perte visible. L'original part à la corbeille seulement si le clip compressé est bien plus petit.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8B5;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                        <TextBlock Text="Compresser"/>
+                                    </StackPanel>
+                                </Button>
                                 <Button x:Name="CapsDelete" Style="{StaticResource AccentButton}" Click="CapsDelete_Click" Margin="8,0,0,0" IsEnabled="False">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE74D;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -884,6 +891,7 @@
                                     <GridViewColumn Header="Nom" Width="280"><GridViewColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal"><Border Width="10" Height="10" CornerRadius="2" Background="{Binding Swatch}" Margin="2,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></StackPanel></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
                                     <GridViewColumn Header="Taille" Width="96"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding SizeText}" Style="{StaticResource Num}" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
                                     <GridViewColumn Header="Date" Width="120"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                                    <GridViewColumn Header="Logiciel" Width="96"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Source}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
                                     <GridViewColumn Header="Dossier" Width="330"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Folder}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
                                 </GridView>
                             </ListView.View>
@@ -996,6 +1004,32 @@
                     </DockPanel>
                 </ContentControl>
 
+
+                <!-- ═════════ Page : Par catégories ═════════ -->
+                <ContentControl x:Name="CatsPage" Grid.Row="2" Style="{StaticResource Card}" Padding="20,16,20,10" Visibility="Collapsed">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <TextBlock Style="{StaticResource PageTitle}" Text="Par catégories"/>
+                            <TextBlock x:Name="CatsHint" Style="{StaticResource PageHint}" Margin="0,3,0,0" TextWrapping="Wrap"
+                                       Text="Analyse d'abord un disque (page Analyse) pour voir la place prise par tes jeux, applications, clips, documents…"/>
+                        </StackPanel>
+                        <Border DockPanel.Dock="Top" Height="14" CornerRadius="7" ClipToBounds="True" Margin="0,0,0,14" Background="{DynamicResource TrackBrush}">
+                            <Grid x:Name="CatsBar"/>
+                        </Border>
+                        <WrapPanel x:Name="CatsTiles" DockPanel.Dock="Top" Margin="0,0,0,8"/>
+                        <TextBlock x:Name="CatsListTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,4,0,8"/>
+                        <ListView x:Name="CatsList" SelectionMode="Single" MouseDoubleClick="PageList_MouseDoubleClick">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="Nom" Width="300"><GridViewColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal"><Border Width="10" Height="10" CornerRadius="2" Background="{Binding Swatch}" Margin="2,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></StackPanel></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                                    <GridViewColumn Header="Taille" Width="96"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding SizeText}" Style="{StaticResource Num}" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                                    <GridViewColumn Header="Modifié" Width="120"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                                    <GridViewColumn Header="Dossier" Width="380"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Folder}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </DockPanel>
+                </ContentControl>
 
                 <!-- ═════════ Page : Ranger le bureau ═════════ -->
                 <ContentControl x:Name="OrganizePage" Grid.Row="2" Style="{StaticResource Card}" Padding="20,16,20,10" Visibility="Collapsed">

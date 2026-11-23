@@ -171,6 +171,7 @@ public sealed class CaptureRow : CheckRow
     public string Folder => File.DirectoryName ?? "";
     public string ModifiedText => Fmt.Date(File.LastWriteTimeUtc);
     public Brush Swatch => ExtensionColors.BrushFor(File.Extension.ToLowerInvariant());
+    public string Source => ClipCompressor.SourceOf(File.FullName);
 }
 
 public sealed class GhostRow : CheckRow

@@ -16,6 +16,23 @@ public class FiveMTests
         Assert.Contains("id=" + id, FiveMPacks.DownloadUrl(url));
     }
 
+    [Theory]
+    [InlineData(200, null, 500L, 0L)]
+    [InlineData(206, 500L, 500L, 500L)]
+    [InlineData(206, 0L, 500L, null)]
+    public void ResumesOnlyAtTheRightPlace(int status, long? start, long existing, long? expected) =>
+        Assert.Equal(expected, FiveMPacks.ResumeFrom(status, start, existing));
+
+    [Fact]
+    public void PartialNameDependsOnVersion()
+    {
+        var a = FiveMPacks.PartialName(new PackInfo { Id = "pack-miami", Version = "1.0" });
+        var b = FiveMPacks.PartialName(new PackInfo { Id = "pack-miami", Version = "1.1" });
+        Assert.NotEqual(a, b);
+        Assert.Equal("pack-miami-1.0.zip.part", a);
+        Assert.Equal("x_y-2.zip.part", FiveMPacks.PartialName(new PackInfo { Id = "x/y", Version = "2" }));
+    }
+
     [Fact]
     public void NonDriveLinksAreKept() => Assert.Equal("https://exemple.fr/p.zip", FiveMPacks.DownloadUrl("https://exemple.fr/p.zip"));
 

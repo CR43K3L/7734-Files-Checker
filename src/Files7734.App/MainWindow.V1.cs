@@ -326,6 +326,7 @@ public partial class MainWindow
             }
             catch (Exception) { }
         }
+        clips.AddRange(RecorderFolders());
         return (shots, clips, Path.Combine(profile, "Downloads"));
     }
 
@@ -337,7 +338,7 @@ public partial class MainWindow
         {
             var (s, c, d) = CaptureFolders();
             return (CollectFiles(s, f => ImageExt.Contains(f.Extension) || VideoExt.Contains(f.Extension)),
-                    CollectFiles(c, f => VideoExt.Contains(f.Extension)),
+                    CollectFiles(c, f => VideoExt.Contains(f.Extension) && !ClipCompressor.IsTempOutput(f.Name)),
                     CollectFiles(new[] { d }, _ => true));
         });
         _caps["shots"] = shots.Select(f => new CaptureRow(f) { CheckChanged = UpdateCapsButtons }).ToList();
@@ -376,6 +377,8 @@ public partial class MainWindow
     {
         var sel = _caps.TryGetValue(_capsKind, out var rows) ? rows.Where(r => r.IsChecked).ToList() : new();
         CapsDelete.IsEnabled = sel.Count > 0;
+        CapsCompress.Visibility = _capsKind == "clips" ? Visibility.Visible : Visibility.Collapsed;
+        CapsCompress.IsEnabled = sel.Count > 0 && _capsKind == "clips" && !_compressing;
         if (CapsDelete.Content is StackPanel sp && sp.Children[1] is TextBlock t)
             t.Text = sel.Count > 0 ? $"Corbeille ({sel.Count} · {ByteSize.Format(sel.Sum(r => r.Size))})" : "Envoyer à la corbeille";
     }

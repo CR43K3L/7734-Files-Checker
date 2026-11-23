@@ -107,11 +107,15 @@ public partial class MainWindow
             ? (_catalogError ?? "Aucun pack n'est disponible pour le moment.")
             : "Clique sur Installer : l'app télécharge le pack, retire l'ancien, met chaque fichier à sa place et vide le cache de FiveM.";
 
+        CleanOldPartials(_catalog);
         foreach (var pack in _catalog.Packs)
         {
             bool installed = record?.Id == pack.Id;
             bool update = installed && FiveMPacks.IsNewer(pack.Version, record!.Version);
-            string action = update ? "Mettre à jour" : installed ? "Réinstaller" : "Installer";
+            string partial = Path.Combine(DownloadDir, FiveMPacks.PartialName(pack));
+            long already = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+            string action = already > 0 ? $"Reprendre ({ByteSize.Format(already)} déjà téléchargés)"
+                : update ? "Mettre à jour" : installed ? "Réinstaller" : "Installer";
             UIElement badge = update ? Pill("Nouvelle version", 0xFFFF9F0Au) : installed ? Pill("Installé", 0xFF32D74Bu) : Pill(pack.Kind.Length > 0 ? pack.Kind : "Pack", 0xFF8E8E93u);
             string size = pack.Size > 0 ? " · " + ByteSize.Format(pack.Size) : "";
             var p = pack;
@@ -182,10 +186,12 @@ public partial class MainWindow
         _packBusy = true;
         var (win, status, bar, closeWin) = ProgressDialog($"Installation de « {pack.Name} »");
         win.Show();
-        string zip = Path.Combine(Path.GetTempPath(), $"7734-pack-{pack.Id}.zip");
+        string zip = Path.Combine(DownloadDir, FiveMPacks.PartialName(pack));
+        bool downloaded = false;
         try
         {
-            status.Text = "Téléchargement du pack…";
+            Directory.CreateDirectory(DownloadDir);
+            status.Text = File.Exists(zip) ? "Reprise du téléchargement…" : "Téléchargement du pack…";
             var clock = Stopwatch.StartNew();
             var samples = new Queue<(double T, long Bytes)>();
             await DownloadPack(pack, zip, (done, total) =>
@@ -203,7 +209,8 @@ public partial class MainWindow
                 status.Text = total > 0
                     ? $"Téléchargement… {ByteSize.Format(done)} sur {ByteSize.Format(total)}{rate}{left}"
                     : $"Téléchargement… {ByteSize.Format(done)}{rate}";
-            });
+            }, text => { status.Text = text; samples.Clear(); });
+            downloaded = true;
 
             if (record != null)
             {
@@ -231,12 +238,15 @@ public partial class MainWindow
         catch (Exception ex)
         {
             closeWin();
-            MessageBox.Show(this, "L'installation n'a pas abouti : " + ex.Message + "\n\nRien n'a été laissé à moitié : les fichiers posés ont été retirés.",
+            string after = downloaded
+                ? "Rien n'a été laissé à moitié : les fichiers posés ont été retirés."
+                : "Rien n'a été installé. Ce qui est déjà téléchargé est gardé : relance l'installation et le téléchargement reprendra où il s'est arrêté.";
+            MessageBox.Show(this, "L'installation n'a pas abouti : " + ex.Message + "\n\n" + after,
                 "7734 Files Checker", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
-            try { File.Delete(zip); } catch (Exception) { }
+            if (downloaded) try { File.Delete(zip); } catch (Exception) { }
             _packBusy = false;
             if (_page == "fivem") LoadFiveM();
         }
@@ -248,9 +258,12 @@ public partial class MainWindow
         if (pack.Size <= 0) return true;
         try
         {
-            var temp = new DriveInfo(Path.GetPathRoot(Path.GetTempPath())!);
+            var temp = new DriveInfo(Path.GetPathRoot(DownloadDir)!);
             var game = new DriveInfo(Path.GetPathRoot(FiveMApp)!);
-            long needTemp = pack.Size + (512L << 20);
+            // Ce qui est déjà téléchargé (essai interrompu) n'a plus à tenir sur le disque.
+            string partial = Path.Combine(DownloadDir, FiveMPacks.PartialName(pack));
+            long already = File.Exists(partial) ? Math.Min(new FileInfo(partial).Length, pack.Size) : 0;
+            long needTemp = pack.Size - already + (512L << 20);
             long needGame = pack.Size + (512L << 20);
             bool same = temp.Name.Equals(game.Name, StringComparison.OrdinalIgnoreCase);
             string? problem = same
@@ -294,39 +307,111 @@ public partial class MainWindow
         finally { _packBusy = false; LoadFiveM(); }
     }
 
-    private async Task DownloadPack(PackInfo pack, string file, Action<long, long> progress)
+    /// <summary>Téléchargements de packs en cours ou interrompus (gardés pour reprendre où ça s'est arrêté).</summary>
+    private static string DownloadDir => Path.Combine(FiveMData, "telechargements");
+
+    /// <summary>
+    /// Les téléchargements interrompus prennent de la place (jusqu'à plusieurs Go) : on jette ceux de plus de 14 jours
+    /// et ceux d'un pack ou d'une version qui n'est plus dans le catalogue.
+    /// </summary>
+    private static void CleanOldPartials(PackCatalog catalog)
     {
-        using var http = NewClient(TimeSpan.FromHours(2));
-        string url = FiveMPacks.DownloadUrl(pack.Url);
-        for (int attempt = 0; attempt < 2; attempt++)
+        try
         {
-            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentType?.MediaType == "text/html")
-            {
-                // Page de confirmation de Drive (fichier trop gros pour l'antivirus de Google) : on suit son formulaire.
-                string html = await response.Content.ReadAsStringAsync();
-                url = FiveMPacks.ConfirmUrlFromHtml(html)
-                      ?? throw new IOException("Google Drive refuse le téléchargement. Le lien doit être partagé en « Tout le monde avec le lien ».");
-                continue;
-            }
-            long total = response.Content.Headers.ContentLength ?? pack.Size;
-            await using var input = await response.Content.ReadAsStreamAsync();
-            await using var output = File.Create(file);
-            var buffer = new byte[1 << 20];
-            long done = 0;
-            int n;
-            var last = DateTime.MinValue;
-            while ((n = await input.ReadAsync(buffer)) > 0)
-            {
-                await output.WriteAsync(buffer.AsMemory(0, n));
-                done += n;
-                if ((DateTime.UtcNow - last).TotalMilliseconds > 100) { progress(done, total); last = DateTime.UtcNow; }
-            }
-            progress(done, total);
-            return;
+            if (!Directory.Exists(DownloadDir)) return;
+            var wanted = catalog.Packs.Select(FiveMPacks.PartialName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in new DirectoryInfo(DownloadDir).EnumerateFiles("*.zip.part"))
+                if ((catalog.Packs.Count > 0 && !wanted.Contains(f.Name)) || f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-14))
+                    try { f.Delete(); } catch (Exception) { }
         }
-        throw new IOException("Google Drive refuse le téléchargement (trop de téléchargements aujourd'hui ?). Réessaie plus tard.");
+        catch (Exception) { }
+    }
+
+    /// <summary>Erreur de téléchargement qu'il ne sert à rien de réessayer tout de suite.</summary>
+    private sealed class PackDownloadException(string message) : Exception(message);
+
+    /// <summary>
+    /// Télécharge le pack dans <paramref name="file"/>. Si la connexion coupe, reprend où elle s'était arrêtée
+    /// (plusieurs fois de suite) ; un fichier partiel laissé par un essai précédent est repris aussi.
+    /// </summary>
+    private async Task DownloadPack(PackInfo pack, string file, Action<long, long> progress, Action<string> note)
+    {
+        using var http = NewClient(Timeout.InfiniteTimeSpan);
+        string url = FiveMPacks.DownloadUrl(pack.Url);
+        int htmlPages = 0, failures = 0;
+        while (true)
+        {
+            long have = File.Exists(file) ? new FileInfo(file).Length : 0;
+            long got = 0;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Accept.Clear();
+                request.Headers.Accept.ParseAdd("*/*");
+                if (have > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(have, null);
+                using var headers = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headers.Token);
+                if (response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable && have > 0)
+                {
+                    progress(have, have); // déjà tout téléchargé lors d'un essai précédent
+                    return;
+                }
+                if ((int)response.StatusCode is >= 400 and < 500)
+                    throw new PackDownloadException(response.StatusCode == System.Net.HttpStatusCode.NotFound
+                        ? "Le pack est introuvable sur Google Drive (lien supprimé ou changé)."
+                        : "Google Drive refuse le téléchargement. Le lien doit être partagé en « Tout le monde avec le lien ».");
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentType?.MediaType == "text/html")
+                {
+                    // Page de confirmation de Drive (fichier trop gros pour l'antivirus de Google) : on suit son formulaire.
+                    string html = await response.Content.ReadAsStringAsync();
+                    if (++htmlPages > 2 || FiveMPacks.ConfirmUrlFromHtml(html) is not string confirm)
+                        throw new PackDownloadException(htmlPages > 2
+                            ? "Google Drive refuse le téléchargement (trop de téléchargements aujourd'hui ?). Réessaie plus tard : il reprendra où il s'est arrêté."
+                            : "Google Drive refuse le téléchargement. Le lien doit être partagé en « Tout le monde avec le lien ».");
+                    url = confirm;
+                    continue;
+                }
+
+                var range = response.Content.Headers.ContentRange;
+                if (FiveMPacks.ResumeFrom((int)response.StatusCode, range?.From, have) is not long start)
+                {
+                    File.Delete(file); // la suite envoyée ne colle pas au fichier partiel : on recommence proprement
+                    continue;
+                }
+                long total = range?.Length ?? (response.Content.Headers.ContentLength is long len ? start + len : pack.Size);
+                if (start > 0) note($"Reprise du téléchargement à {ByteSize.Format(start)}…");
+
+                await using var input = await response.Content.ReadAsStreamAsync();
+                await using var output = new FileStream(file, start > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+                var buffer = new byte[1 << 20];
+                long done = start;
+                var last = DateTime.MinValue;
+                while (true)
+                {
+                    // Une connexion qui ne bouge plus pendant une minute est considérée comme coupée.
+                    using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                    int n = await input.ReadAsync(buffer, stall.Token);
+                    if (n == 0) break;
+                    await output.WriteAsync(buffer.AsMemory(0, n));
+                    done += n;
+                    got += n;
+                    if ((DateTime.UtcNow - last).TotalMilliseconds > 100) { progress(done, total); last = DateTime.UtcNow; }
+                }
+                progress(done, total);
+                if (total > 0 && done < total) throw new IOException("connexion coupée avant la fin");
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                if (got > 0) failures = 0; // la connexion a avancé : on ne compte que les échecs d'affilée
+                if (++failures > 6)
+                    throw new PackDownloadException("La connexion a coupé trop de fois. Relance l'installation : le téléchargement reprendra où il s'est arrêté.");
+                int wait = Math.Min(30, 3 * failures);
+                note($"Connexion coupée, nouvel essai dans {wait} s (essai {failures} sur 6)…");
+                await Task.Delay(TimeSpan.FromSeconds(wait));
+            }
+        }
     }
 
     /// <summary>Fenêtre de progression que l'utilisateur ne peut pas fermer ; <c>close</c> la ferme depuis le code.</summary>
@@ -581,13 +666,16 @@ public partial class MainWindow
             return;
         }
         FiveMFixHint.Text = "Calcul des tailles…";
-        var (cache, crashes, logs) = await Task.Run(() => (
+        var (cache, crashes, logs, crash) = await Task.Run(() => (
             FiveMPacks.CacheFolders.Sum(r => FolderBytes(Path.Combine(FiveMApp, r))),
             FolderBytes(Path.Combine(FiveMApp, "crashes")),
-            FolderBytes(Path.Combine(FiveMApp, "logs"))));
+            FolderBytes(Path.Combine(FiveMApp, "logs")),
+            LastCrash()));
         if (_page != "fivemfix") return;
         FiveMFixHint.Text = "Les solutions qui règlent la plupart des soucis de FiveM : chargement bloqué, textures qui ne s'affichent pas, plantages.";
         FiveMFixCards.Children.Clear();
+
+        FiveMFixCards.Children.Add(CrashCard(crash));
 
         FiveMFixCards.Children.Add(InfoCard("Vider le cache", ByteSize.Format(cache),
             "Règle la plupart des problèmes : serveur qui ne charge pas, textures bizarres, pack qui ne s'applique pas. FiveM retélécharge ce qu'il faut au prochain lancement. Le dossier game-storage est gardé pour éviter de tout retélécharger.",
@@ -626,5 +714,133 @@ public partial class MainWindow
         FiveMFixCards.Children.Add(InfoCard("Vérifier les fichiers de GTA V", "",
             "Si le jeu plante au lancement ou si des sons ont été remplacés à la main : ton lanceur répare les fichiers abîmés ou modifiés. Steam : clic droit sur GTA V > Propriétés > Fichiers installés > Vérifier. Rockstar : Paramètres > GTA V > Vérifier l'intégrité. Epic : … à côté du jeu > Gérer > Vérifier.",
             null, ("Vérifier avec Steam", () => NativeMethods.Open("steam://validate/271590"), true, false)));
+    }
+
+    // ───────────── Lecteur de plantages ─────────────
+
+    private sealed record CrashInfo(CrashReport? Report, DateTime When, string? LogFile, int LastWeek);
+
+    /// <summary>Dernier plantage trouvé dans les journaux de FiveM, et nombre de plantages des 7 derniers jours.</summary>
+    private static CrashInfo LastCrash()
+    {
+        int week = 0;
+        try
+        {
+            string dumps = Path.Combine(FiveMApp, "crashes");
+            if (Directory.Exists(dumps))
+                week = new DirectoryInfo(dumps).EnumerateFiles("*.dmp").Count(f => f.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-7));
+        }
+        catch (Exception) { }
+        try
+        {
+            string dir = Path.Combine(FiveMApp, "logs");
+            if (!Directory.Exists(dir)) return new(null, default, null, week);
+            // Les 5 derniers journaux : le plantage peut être dans la session d'avant si FiveM a été relancé depuis.
+            foreach (var f in new DirectoryInfo(dir).EnumerateFiles("CitizenFX_log_*.log").OrderByDescending(f => f.LastWriteTimeUtc).Take(5))
+            {
+                string text = ReadTail(f.FullName, 2 << 20);
+                if (CrashReader.Analyze(text) is CrashReport r) return new(r, f.LastWriteTime, f.FullName, week);
+            }
+        }
+        catch (Exception) { }
+        return new(null, default, null, week);
+    }
+
+    /// <summary>La fin d'un fichier texte, même s'il est encore ouvert par FiveM.</summary>
+    private static string ReadTail(string file, int maxBytes)
+    {
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (fs.Length > maxBytes) fs.Seek(-maxBytes, SeekOrigin.End);
+        using var reader = new StreamReader(fs, System.Text.Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private UIElement CrashCard(CrashInfo info)
+    {
+        if (info.Report is not CrashReport r)
+            return InfoCard("Aucun plantage récent", "",
+                "L'app lit les journaux de FiveM après chaque plantage et t'explique en français ce qui s'est passé. Rien à signaler pour l'instant.",
+                Pill("Tout va bien", 0xFF32D74Bu));
+
+        string when = info.When.Date == DateTime.Today ? $"aujourd'hui à {info.When:HH:mm}"
+                    : info.When.Date == DateTime.Today.AddDays(-1) ? $"hier à {info.When:HH:mm}"
+                    : $"le {info.When:d MMMM} à {info.When:HH:mm}";
+        var text = new System.Text.StringBuilder();
+        text.Append($"Dernier plantage {when}. {r.Cause}\n");
+        for (int i = 0; i < r.Fixes.Count; i++) text.Append($"\n{i + 1}. {r.Fixes[i]}");
+        if (info.LastWeek > 1) text.Append($"\n\n{info.LastWeek} plantages ces 7 derniers jours.");
+        uint color = r.Kind switch
+        {
+            CrashKind.Graphics => 0xFFBF5AF2u,
+            CrashKind.Memory => 0xFFFF9F0Au,
+            CrashKind.Mod => 0xFFFF375Fu,
+            CrashKind.GameFiles => 0xFFFF9F0Au,
+            CrashKind.Network => 0xFF0A84FFu,
+            _ => 0xFF8E8E93u,
+        };
+        string label = r.Kind switch
+        {
+            CrashKind.Graphics => "Graphismes", CrashKind.Memory => "Mémoire", CrashKind.Mod => "Mod", CrashKind.GameFiles => "Fichiers", CrashKind.Network => "Réseau", _ => "Plantage",
+        };
+        return InfoCard(r.Title, "", text.ToString(), Pill(label, color),
+            ("Voir le détail", () => ShowCrashDetail(r, when, info.LogFile), true, true),
+            ("Vider le cache", () =>
+            {
+                if (!EnsureFiveMClosed()) return;
+                ClearFiveMCache();
+                StatusText.Text = "Cache de FiveM vidé. Relance FiveM.";
+                LoadFiveMFix();
+            }, true, false));
+    }
+
+    /// <summary>Le détail d'un plantage, avec un bouton pour le copier et le coller dans le Discord.</summary>
+    private void ShowCrashDetail(CrashReport r, string when, string? logFile)
+    {
+        var win = NewDialog("Détail du plantage", 620);
+        var root = new StackPanel { Margin = new Thickness(24, 22, 24, 18) };
+        root.Children.Add(Header("\uE7BA", r.Title, $"Plantage de FiveM {when}"));
+        var md = new System.Text.StringBuilder();
+        md.Append("## Cause probable\n").Append(r.Cause).Append("\n\n## Que faire\n");
+        foreach (var f in r.Fixes) md.Append("- ").Append(f).Append('\n');
+        if (r.Codes.Count > 0) md.Append("\n**Code d'erreur :** ").Append(string.Join(", ", r.Codes)).Append('\n');
+        if (r.Modules.Count > 0) md.Append("**Fichier en cause :** ").Append(string.Join(", ", r.Modules)).Append('\n');
+        if (r.Signature != null) md.Append("**Nom du plantage :** ").Append(r.Signature).Append('\n');
+        root.Children.Add(new Border { Height = 12 });
+        root.Children.Add(NotesBox(md.ToString()));
+
+        var excerpt = new TextBox
+        {
+            Text = r.Excerpt, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, FontFamily = new FontFamily("Consolas"), FontSize = 11.5,
+            Height = 160, Margin = new Thickness(0, 12, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        root.Children.Add(excerpt);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        if (logFile != null)
+        {
+            var open = new Button { Content = "Ouvrir le journal", Style = (Style)FindResource("PlainButton"), Margin = new Thickness(0, 0, 8, 0) };
+            open.Click += (_, _) => Safe(() => NativeMethods.Open(logFile));
+            buttons.Children.Add(open);
+        }
+        var copy = new Button { Content = "Copier pour le Discord", Style = (Style)FindResource("PlainButton"), Margin = new Thickness(0, 0, 8, 0) };
+        copy.Click += (_, _) => Safe(() =>
+        {
+            string version = CurrentVersion.ToString(3);
+            var pack = PackRecord.Load(RecordFile);
+            Clipboard.SetText($"**Plantage FiveM** ({when}) · 7734 Files Checker {version}\n" +
+                              $"Cause probable : {r.Title}\n" +
+                              (r.Codes.Count > 0 ? $"Code : {string.Join(", ", r.Codes)}\n" : "") +
+                              (r.Modules.Count > 0 ? $"Fichier : {string.Join(", ", r.Modules)}\n" : "") +
+                              (r.Signature != null ? $"Nom : {r.Signature}\n" : "") +
+                              $"Pack : {pack?.Name ?? "aucun"}\n```\n{CrashReader.Anonymize(string.Join("\n", r.Excerpt.Split('\n').Take(25)))}\n```");
+            copy.Content = "Copié !";
+        });
+        buttons.Children.Add(copy);
+        var ok = new Button { Content = "Fermer", IsDefault = true, IsCancel = true, Style = (Style)FindResource("AccentButton") };
+        ok.Click += (_, _) => win.Close();
+        buttons.Children.Add(ok);
+        root.Children.Add(buttons);
+        win.Content = root;
+        win.ShowDialog();
     }
 }
