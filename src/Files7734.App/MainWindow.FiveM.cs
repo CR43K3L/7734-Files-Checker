@@ -105,7 +105,7 @@ public partial class MainWindow
 
         FiveMHint.Text = _catalog.Packs.Count == 0
             ? (_catalogError ?? "Aucun pack n'est disponible pour le moment.")
-            : "Clique sur Installer : l'app télécharge le pack, retire l'ancien, met chaque fichier à sa place et vide le cache de FiveM.";
+            : "Clique sur Installer : l'app télécharge le pack, retire l'ancien et met chaque fichier à sa place. Elle te demande si tu veux aussi vider le cache de FiveM.";
 
         CleanOldPartials(_catalog);
         foreach (var pack in _catalog.Packs)
@@ -176,9 +176,10 @@ public partial class MainWindow
             _settings.Save();
         }
         else if (!Ask(record == null
-                     ? $"Installer « {pack.Name} » ?\n\nFiveM sera fermé s'il est ouvert, puis son cache sera vidé."
-                     : $"Installer « {pack.Name} » ?\n\nL'app retire d'abord « {record.Name} » (tous ses fichiers, et remet les fichiers d'origine du jeu), puis installe le nouveau pack et vide le cache de FiveM."))
+                     ? $"Installer « {pack.Name} » ?\n\nFiveM sera fermé s'il est ouvert."
+                     : $"Installer « {pack.Name} » ?\n\nL'app retire d'abord « {record.Name} » (tous ses fichiers, et remet les fichiers d'origine du jeu), puis installe le nouveau pack."))
             return;
+        bool clearCache = AskClearCache();
         if (!EnsureFiveMClosed()) return;
 
         if (!EnoughSpaceFor(pack)) return;
@@ -228,8 +229,11 @@ public partial class MainWindow
             var newRecord = await Task.Run(() => FiveMPacks.Install(zip, pack, targets, backup, progress));
             newRecord.Save(RecordFile);
 
-            status.Text = "Vidage du cache de FiveM…";
-            await Task.Run(ClearFiveMCache);
+            if (clearCache)
+            {
+                status.Text = "Vidage du cache de FiveM…";
+                await Task.Run(ClearFiveMCache);
+            }
             closeWin();
             MessageBox.Show(this, $"« {pack.Name} » est installé ! Lance FiveM pour en profiter.\n\nPour revenir en arrière : FiveM > Mes packs > Retirer ce pack.",
                 "7734 Files Checker", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -291,6 +295,7 @@ public partial class MainWindow
         var record = PackRecord.Load(RecordFile);
         if (record == null || _packBusy) return;
         if (!Ask($"Retirer « {record.Name} » ?\n\nTous ses fichiers seront supprimés et les fichiers d'origine de GTA V remis en place.")) return;
+        bool clearCache = AskClearCache();
         if (!EnsureFiveMClosed()) return;
         _packBusy = true;
         try
@@ -299,7 +304,7 @@ public partial class MainWindow
             if (failed.Count == 0)
             {
                 File.Delete(RecordFile);
-                await Task.Run(ClearFiveMCache);
+                if (clearCache) await Task.Run(ClearFiveMCache);
                 StatusText.Text = $"« {record.Name} » a été retiré.";
             }
             else MessageBox.Show(this, $"{failed.Count} fichier(s) n'ont pas pu être retirés. Ferme FiveM et GTA V puis réessaie.", "7734 Files Checker", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -519,6 +524,7 @@ public partial class MainWindow
             if (gpuOn == null) return;
         }
         var plan = FiveMPacks.QuantVLayout(entries, Path.GetFileName(zipPath), gpuOn);
+        bool clearCache = AskClearCache();
         if (!EnsureFiveMClosed()) return;
 
         _packBusy = true;
@@ -533,9 +539,12 @@ public partial class MainWindow
             await Task.Run(() => FiveMPacks.Merge(zipPath, plan.Files, targets, record, Path.Combine(FiveMData, "sauvegarde-packs", record.Id), progress));
             record.QuantV = plan.Date ?? DateTime.Now.ToString("yyyy-MM-dd");
             record.Save(RecordFile);
-            status.Text = "Vidage du cache de FiveM…";
-            bar.IsIndeterminate = true;
-            await Task.Run(ClearFiveMCache);
+            if (clearCache)
+            {
+                status.Text = "Vidage du cache de FiveM…";
+                bar.IsIndeterminate = true;
+                await Task.Run(ClearFiveMCache);
+            }
             closeWin();
             MessageBox.Show(this, $"QuantV est à jour{(plan.Date != null ? $" (version du {plan.Date})" : "")} ! Le message de mise à jour ne s'affichera plus en jeu.",
                 "7734 Files Checker", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -568,7 +577,7 @@ public partial class MainWindow
         string md = (firstInstall ? "" : "# Ce que fait l'app\n" +
                      "- Elle télécharge le pack et ferme FiveM s'il est ouvert.\n" +
                      "- Elle retire le pack précédent installé par l'app, fichier par fichier, et remet les fichiers d'origine du jeu.\n" +
-                     "- Elle copie les fichiers dans **mods**, **plugins** et le dossier de **GTA V**, puis vide le cache de FiveM.\n" +
+                     "- Elle copie les fichiers dans **mods**, **plugins** et le dossier de **GTA V**, puis vide le cache de FiveM si tu le veux.\n" +
                      "- Tu peux revenir en arrière à tout moment avec **Retirer ce pack**.\n\n") +
                     "# Retirer un ancien pack installé à la main\n" +
                     "- Ferme FiveM.\n" +
@@ -641,6 +650,13 @@ public partial class MainWindow
     }
 
     // ───────────── Réparer FiveM ─────────────
+
+    /// <summary>Vider le cache aide le pack à bien s'appliquer, mais la connexion suivante aux serveurs est plus longue : on demande.</summary>
+    private bool AskClearCache() => MessageBox.Show(this,
+        "Vider aussi le cache de FiveM ?\n\n" +
+        "Oui : conseillé si les textures ou les couleurs buguent après le changement. La prochaine connexion à un serveur sera plus longue (FiveM retélécharge ses fichiers).\n\n" +
+        "Non : la connexion aux serveurs reste rapide. Tu pourras vider le cache plus tard dans FiveM > Réparer FiveM.",
+        "7734 Files Checker", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private static void ClearFiveMCache()
     {
