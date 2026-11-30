@@ -25,8 +25,6 @@ public partial class MainWindow
         }
         // Les jeux d'abord : un jeu installé dans Program Files reste un jeu.
         foreach (var g in games) Add(g.InstallPath, FileCategory.Games);
-        Add(GtaDir(), FileCategory.Games);
-        Add(FiveMApp, FileCategory.Games);
         Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), FileCategory.Apps);
         Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), FileCategory.Apps);
         Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"), FileCategory.Apps);

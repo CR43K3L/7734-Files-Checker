@@ -233,4 +233,21 @@ public partial class MainWindow
         await errTask;
         return ended && p.ExitCode == 0 && !token.IsCancellationRequested;
     });
+
+    /// <summary>Fenêtre de progression que l'utilisateur ne peut pas fermer ; <c>close</c> la ferme depuis le code.</summary>
+    private (Window Win, TextBlock Status, ProgressBar Bar, Action Close) ProgressDialog(string title)
+    {
+        var win = NewDialog(title, 460);
+        var root = new StackPanel { Margin = new Thickness(24, 22, 24, 22) };
+        root.Children.Add(Header("\uE896", title, "Ne ferme pas l'app pendant l'opération."));
+        var status = new TextBlock { Margin = new Thickness(0, 16, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        status.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, Margin = new Thickness(0, 8, 0, 0), IsIndeterminate = true };
+        root.Children.Add(status);
+        root.Children.Add(bar);
+        win.Content = root;
+        bool allow = false;
+        win.Closing += (_, e) => { if (!allow) e.Cancel = true; };
+        return (win, status, bar, () => { allow = true; win.Close(); });
+    }
 }

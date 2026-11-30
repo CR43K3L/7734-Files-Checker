@@ -57,8 +57,7 @@ public partial class MainWindow
         List<GameInfo> games;
         try { games = GameDetector.Detect(); } catch (Exception) { games = new(); }
         var gameDirs = games.Select(g => g.InstallPath.TrimEnd('\\') + "\\").ToList();
-        bool InGame(string target) => gameDirs.Any(d => target.StartsWith(d, StringComparison.OrdinalIgnoreCase))
-                                      || target.Contains(@"\FiveM\", StringComparison.OrdinalIgnoreCase);
+        bool InGame(string target) => gameDirs.Any(d => target.StartsWith(d, StringComparison.OrdinalIgnoreCase));
 
         var type = Type.GetTypeFromProgID("WScript.Shell");
         if (type == null) return (new(), icons);
@@ -391,7 +390,7 @@ public partial class MainWindow
                 var l = ReadLnk(shell, path);
                 if (l == null) return null;
                 key = KeyOf(l.Target, l.Args);
-                game = l.Target.Contains(@"\steamapps\", StringComparison.OrdinalIgnoreCase) || l.Target.Contains(@"\FiveM\", StringComparison.OrdinalIgnoreCase)
+                game = l.Target.Contains(@"\steamapps\", StringComparison.OrdinalIgnoreCase)
                        || l.Target.Contains("Games", StringComparison.OrdinalIgnoreCase);
             }
             else

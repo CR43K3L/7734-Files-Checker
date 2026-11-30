@@ -30,14 +30,7 @@ public partial class MainWindow
         new("health", "\uE95E", "Santé des disques"),
     };
 
-    private readonly List<NavItem> _fivemNav = new()
-    {
-        new("fivem", "\uE7FC", "Mes packs"),
-        new("fivemgfx", "\uE7F4", "Réglages graphiques"),
-        new("fivemfix", "\uE90F", "Réparer FiveM"),
-    };
-
-    private IEnumerable<NavItem> AllNav => _nav.Concat(_fivemNav);
+    private IEnumerable<NavItem> AllNav => _nav;
 
     private string _page = "analysis";
     private string? _pendingReveal;
@@ -46,7 +39,6 @@ public partial class MainWindow
     private void InitPages()
     {
         NavList.ItemsSource = _nav;
-        FiveMNav.ItemsSource = _fivemNav;
         NavList.SelectedIndex = 0;
         ApplyEmptyHints();
     }
@@ -63,18 +55,11 @@ public partial class MainWindow
         e.Handled = true;
     }
 
-    private void FiveMNav_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (FiveMNav.SelectedItem is NavItem n) ShowPage(n.Key);
-    }
-
     private void ShowPage(string key)
     {
         _page = key;
         var nav = AllNav.First(i => i.Key == key);
-        object? main = _nav.Contains(nav) ? nav : null, five = _fivemNav.Contains(nav) ? nav : null;
-        if (NavList.SelectedItem != main) NavList.SelectedItem = main;
-        if (FiveMNav.SelectedItem != five) FiveMNav.SelectedItem = five;
+        if (NavList.SelectedItem != nav) NavList.SelectedItem = nav;
         foreach (var (k, page) in Pages()) page.Visibility = k == key ? Visibility.Visible : Visibility.Collapsed;
 
         switch (key)
@@ -91,9 +76,6 @@ public partial class MainWindow
             case "space": PrepareSpace(); break;
             case "startup" when !_startupLoaded: LoadStartup(); break;
             case "history": ShowHistory(); break;
-            case "fivem": LoadFiveM(); break;
-            case "fivemfix": LoadFiveMFix(); break;
-            case "fivemgfx": LoadGfx(); break;
             case "organize" when !_organizeLoaded: LoadOrganizer(); break;
         }
     }
@@ -104,7 +86,7 @@ public partial class MainWindow
     {
         ("analysis", AnalysisPage), ("games", GamesPage), ("clean", CleanPage), ("dupes", DupesPage), ("old", OldPage), ("news", NewsPage),
         ("system", SystemPage), ("health", HealthPage), ("apps", AppsPage), ("caps", CapsPage), ("space", SpacePage),
-        ("startup", StartupPage), ("history", HistoryPage), ("fivem", FiveMPage), ("fivemfix", FiveMFixPage), ("fivemgfx", FiveMGfxPage), ("organize", OrganizePage), ("cats", CatsPage),
+        ("startup", StartupPage), ("history", HistoryPage), ("organize", OrganizePage), ("cats", CatsPage),
     };
 
     private void ApplyEmptyHints()
